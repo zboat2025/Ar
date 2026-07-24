@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>指间魔法阵 - TouchDesigner Web版</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #000; overflow: hidden;
+            font-family: 'Segoe UI', Arial, sans-serif; color: #fff;
+            user-select: none; -webkit-tap-highlight-color: transparent;
+        }
+        #container { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
+        #videoElement { display: none; }
+        #outputCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2; }
+        
+        #controlPanel {
+            position: fixed; top: 20px; right: 20px;
+            background: rgba(15, 15, 25, 0.85); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 16px; padding: 20px; width: 280px; z-index: 100;
+            transition: transform 0.3s ease, opacity 0.3s ease; max-height: 90vh; overflow-y: auto;
+        }
+        #controlPanel::-webkit-scrollbar { width: 4px; }
+        #controlPanel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 2px; }
+        #controlPanel.collapsed { transform: translateX(320px); opacity: 0; pointer-events: none; }
+        
+        #togglePanel {
+            position: fixed; top: 20px; right: 20px; width: 44px; height: 44px;
+            background: rgba(15, 15, 25, 0.85); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; color: #fff; font-size: 20px;
+            cursor: pointer; z-index: 101; display: none; align-items: center; justify-content: center;
+        }
+        #togglePanel.visible { display: flex; }
+        
+        .panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+        .panel-title { font-size: 16px; font-weight: 600; background: linear-gradient(135deg, #00d4ff, #7b2ff7); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+        .close-btn { background: none; border: none; color: rgba(255, 255, 255, 0.5); font-size: 18px; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
+        .close-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
+        
+        .control-group { margin-bottom: 16px; }
+        .control-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 13px; color: rgba(255, 255, 255, 0.7); }
+        .control-value { color: #00d4ff; font-weight: 600; font-size: 12px; }
+        
+        .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+        .mode-btn { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 10px; padding: 10px 8px; color: rgba(255, 255, 255, 0.6); font-size: 12px; cursor: pointer; transition: all 0.25s; text-align: center; }
+        .mode-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+        .mode-btn.active { background: linear-gradient(135deg, rgba(0, 212, 255, 0.2), rgba(123, 47, 247, 0.2)); border-color: rgba(0, 212, 255, 0.5); color: #00d4ff; }
+        
+        input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 4px; background: rgba(255, 255, 255, 0.1); border-radius: 2px; outline: none; }
+        input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; background: linear-gradient(135deg, #00d4ff, #7b2ff7); border-radius: 50%; cursor: pointer; box-shadow: 0 0 8px rgba(0, 212, 255, 0.5); }
+        input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; background: linear-gradient(135deg, #00d4ff, #7b2ff7); border-radius: 50%; cursor: pointer; border: none; box-shadow: 0 0 8px rgba(0, 212, 255, 0.5); }
+        
+        .color-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+        .color-swatch { width: 100%; aspect-ratio: 1; border-radius: 8px; cursor: pointer; border: 2px solid transparent; transition: all 0.2s; }
+        .color-swatch:hover { transform: scale(1.1); }
+        .color-swatch.active { border-color: #fff; box-shadow: 0 0 12px rgba(255, 255, 255, 0.3); }
+        
+        .action-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+        .action-btn { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 10px; padding: 10px; color: #fff; font-size: 13px; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; justify-content: center; gap: 6px; }
+        .action-btn:hover { background: rgba(255, 255, 255, 0.1); }
+        .action-btn.primary { background: linear-gradient(135deg, rgba(0, 212, 255, 0.2), rgba(123, 47, 247, 0.2)); border-color: rgba(0, 212, 255, 0.3); }
+        
+        .toggle-switch { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; }
+        .toggle-label { font-size: 13px; color: rgba(255, 255, 255, 0.7); }
+        .toggle { position: relative; width: 44px; height: 24px; background: rgba(255, 255, 255, 0.1); border-radius: 12px; cursor: pointer; transition: background 0.3s; }
+        .toggle.on { background: linear-gradient(135deg, #00d4ff, #7b2ff7); }
+        .toggle-knob { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; background: #fff; border-radius: 50%; transition: transform 0.3s; }
+        .toggle.on .toggle-knob { transform: translateX(20px); }
+        
+        #loadingScreen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity 0.5s; padding: 20px; text-align: center; }
+        #loadingScreen.hidden { opacity: 0; pointer-events: none; }
+        .loading-logo { font-size: 32px; font-weight: 700; background: linear-gradient(135deg, #00d4ff, #7b2ff7); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; margin-bottom: 24px; }
+        .loading-spinner { width: 48px; height: 48px; border: 3px solid rgba(255, 255, 255, 0.1); border-top-color: #00d4ff; border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 16px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .loading-text { font-size: 14px; color: rgba(255, 255, 255, 0.5); line-height: 1.5; }
+        
+        #toast { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%) translateY(100px); background: rgba(15, 15, 25, 0.95); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; padding: 12px 24px; color: #fff; font-size: 14px; z-index: 9998; opacity: 0; transition: all 0.3s ease; pointer-events: none; max-width: 80vw; }
+        #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+        
+        #statusDisplay { position: fixed; bottom: 20px; left: 20px; background: rgba(15, 15, 25, 0.85); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 8px 14px; font-size: 12px; color: rgba(255, 255, 255, 0.8); z-index: 100; font-family: monospace; display: flex; gap: 15px; }
+        #statusDisplay span { color: #00d4ff; }
+        
+        #infoHint { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; z-index: 50; pointer-events: none; opacity: 0; transition: opacity 0.5s; }
+        #infoHint.show { opacity: 1; }
+        #infoHint .hint-icon { font-size: 48px; margin-bottom: 16px; animation: bounce 1.5s ease-in-out infinite; }
+        #infoHint .hint-text { font-size: 18px; color: rgba(255, 255, 255, 0.7); margin-bottom: 8px; }
+        #infoHint .hint-sub { font-size: 14px; color: rgba(255, 255, 255, 0.4); }
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        
+        .divider { height: 1px; background: rgba(255, 255, 255, 0.08); margin: 12px 0; }
+        .btn-full { width: 100%; margin-top: 8px; }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <video id="videoElement" autoplay playsinline></video>
+        <canvas id="outputCanvas"></canvas>
+    </div>
+
+    <div id="infoHint">
+        <div class="hint-icon">✋</div>
+        <div class="hint-text">伸出双手手指，生成魔法阵</div>
+        <div class="hint-sub">根据伸出手指数量自动切换模式</div>
+    </div>
+
+    <button id="togglePanel">⚙</button>
+
+    <div id="controlPanel">
+        <div class="panel-header">
+            <span class="panel-title">✨ 魔法阵控制台</span>
+            <button class="close-btn" id="closePanel">✕</button>
+        </div>
+
+        <div class="toggle-switch">
+            <span class="toggle-label">智能手势识别</span>
+            <div class="toggle on" id="autoModeToggle"><div class="toggle-knob"></div></div>
+        </div>
+        
+        <div class="control-group" id="manualModeGroup" style="display: none;">
+            <div class="control-label"><span>手动模式选择</span></div>
+            <div class="mode-grid">
+                <button class="mode-btn active" data-mode="shield">能量盾</button>
+                <button class="mode-btn" data-mode="lightning">闪电网</button>
+                <button class="mode-btn" data-mode="plasma">等离子</button>
+                <button class="mode-btn" data-mode="rainbow">彩虹</button>
+            </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="control-group">
+            <div class="control-label"><span>主题色</span></div>
+            <div class="color-grid">
+                <div class="color-swatch active" style="background: linear-gradient(135deg, #00d4ff, #0099ff)" data-color="cyan"></div>
+                <div class="color-swatch" style="background: linear-gradient(135deg, #7b2ff7, #f107a3)" data-color="purple"></div>
+                <div class="color-swatch" style="background: linear-gradient(135deg, #ff6b6b, #ee5a24)" data-color="red"></div>
+                <div class="color-swatch" style="background: linear-gradient(135deg, #f9ca24, #f0932b)" data-color="gold"></div>
+                <div class="color-swatch" style="background: linear-gradient(135deg, #6bff6b, #0abde3)" data-color="green"></div>
+                <div class="color-swatch" style="background: linear-gradient(135deg, #ff00ff, #ff6600)" data-color="rainbow"></div>
+            </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="control-group">
+            <div class="control-label">
+                <span>滤镜强度</span>
+                <span class="control-value" id="intensityValue">80</span>
+            </div>
+            <input type="range" id="intensity" min="10" max="100" value="80">
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="toggle-switch">
+            <span class="toggle-label">显示骨架</span>
+            <div class="toggle on" id="skeletonToggle"><div class="toggle-knob"></div></div>
+        </div>
+        <div class="toggle-switch">
+            <span class="toggle-label">镜像翻转</span>
+            <div class="toggle on" id="mirrorToggle"><div class="toggle-knob"></div></div>
+        </div>
+        <div class="toggle-switch">
+            <span class="toggle-label">显示视频背景</span>
+            <div class="toggle on" id="videoToggle"><div class="toggle-knob"></div></div>
+        </div>
+
+        <div class="divider"></div>
+
+        <button class="action-btn primary btn-full" id="switchCameraBtn">🔄 切换前后摄像头</button>
+        <div class="action-buttons">
+            <button class="action-btn primary" id="screenshotBtn">📸 截图</button>
+            <button class="action-btn" id="clearBtn">🧹 清除</button>
+        </div>
+    </div>
+
+    <div id="statusDisplay">
+        FPS: <span id="fpsValue">--</span> | 
+        手指: <span id="fingerCount">0</span> | 
+        模式: <span id="modeName">能量盾</span>
+    </div>
+    <div id="toast"></div>
+
+    <div id="loadingScreen">
+        <div class="loading-logo">魔法阵</div>
+        <div class="loading-spinner"></div>
+        <div class="loading-text">正在加载手部追踪模型...<br>请允许摄像头权限</div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <script>
+        const videoElement = document.getElementById('videoElement');
+        const canvasElement = document.getElementById('outputCanvas');
+        const ctx = canvasElement.getContext('2d');
+        const loadingScreen = document.getElementById('loadingScreen');
+        const infoHint = document.getElementById('infoHint');
+        const fpsValueEl = document.getElementById('fpsValue');
+        const fingerCountEl = document.getElementById('fingerCount');
+        const modeNameEl = document.getElementById('modeName');
+        const toast = document.getElementById('toast');
+
+        let hands = null;
+        let currentStream = null;
+        let currentFacingMode = 'user';
+        let currentMode = 'shield';
+        let currentColor = 'cyan';
+        let fps = 0, frameCount = 0, lastFpsTime = performance.now(), lastHandTime = 0;
+
+        const config = {
+            intensity: 0.8,
+            showSkeleton: true,
+            mirror: true,
+            showVideo: true,
+            autoMode: true
+        };
+
+        const colorThemes = {
+            cyan:    { primary: '0, 212, 255', secondary: '0, 153, 255' },
+            purple:  { primary: '123, 47, 247', secondary: '241, 7, 163' },
+            red:     { primary: '255, 107, 107', secondary: '238, 90, 36' },
+            gold:    { primary: '249, 202, 36', secondary: '240, 147, 43' },
+            green:   { primary: '107, 255, 107', secondary: '10, 189, 227' },
+            rainbow: { primary: 'rainbow', secondary: 'rainbow' }
+        };
+
+        const HAND_CONNECTIONS = [
+            [0,1],[1,2],[2,3],[3,4], [0,5],[5,6],[6,7],[7,8], [5,9],[9,10],[10,11],[11,12],
+            [9,13],[13,14],[14,15],[15,16], [13,17],[17,18],[18,19],[19,20], [0,17]
+        ];
+
+        // 指尖与指根关节索引，用于判断手指是否伸出
+        const FINGER_INFO = [
+            { tip: 4, pip: 3, mcp: 2 },   // 拇指
+            { tip: 8, pip: 6, mcp: 5 },   // 食指
+            { tip: 12, pip: 10, mcp: 9 }, // 中指
+            { tip: 16, pip: 14, mcp: 13 },// 无名指
+            { tip: 20, pip: 18, mcp: 17 } // 小指
+        ];
+        
+        // 所有指尖索引，用于绘制魔法阵
+        const FINGER_TIPS = [4, 8, 12, 16, 20];
+
+        const modeNames = {
+            'shield': '能量盾',
+            'lightning': '闪电网',
+            'plasma': '等离子',
+            'rainbow': '彩虹',
+            'fire': '火焰',
+            'aurora': '极光'
+        };
+
+        function showToast(msg, duration = 2000) {
+            toast.textContent = msg;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), duration);
+        }
+
+        // 限制Canvas渲染分辨率，大幅提升性能
+        function resizeCanvas() {
+            const maxWidth = 1280; // 最高渲染 720p 级别
+            const scale = Math.min(1, maxWidth / window.innerWidth);
+            canvasElement.width = window.innerWidth * scale;
+            canvasElement.height = window.innerHeight * scale;
+        }
+
+        function getColor(alpha = 1) {
+            const theme = colorThemes[currentColor];
+            if (theme.primary === 'rainbow') {
+                const hue = (performance.now() / 20) % 360;
+                return `hsla(${hue}, 100%, 60%, ${alpha})`;
+            }
+            return `rgba(${theme.primary}, ${alpha})`;
+        }
+
+        function getSecondaryColor(alpha = 1) {
+            const theme = colorThemes[currentColor];
+            if (theme.secondary === 'rainbow') {
+                const hue = (performance.now() / 20 + 120) % 360;
+                return `hsla(${hue}, 100%, 60%, ${alpha})`;
+            }
+            return `rgba(${theme.secondary}, ${alpha})`;
+        }
+
+        // 判断手指是否伸出
+        function countExtendedFingers(landmarks) {
+            let count = 0;
+            const wrist = landmarks[0];
+            
+            // 拇指判断比较特殊，比较指尖与关节到手腕的距离比
+            const thumbTip = landmarks[4];
+            const thumbIp = landmarks[3];
+            const distThumbTip = Math.hypot(thumbTip.x - wrist.x, thumbTip.y - wrist.y);
+            const distThumbIp = Math.hypot(thumbIp.x - wrist.x, thumbIp.y - wrist.y);
+            if (distThumbTip > distThumbIp * 1.1) count++;
+
+            // 其他四指判断：指尖到手腕距离是否大于指根关节到手腕距离
+            for (let i = 1; i < 5; i++) {
+                const f = FINGER_INFO[i];
+                const tipDist = Math.hypot(landmarks[f.tip].x - wrist.x, landmarks[f.tip].y - wrist.y);
+                const mcpDist = Math.hypot(landmarks[f.mcp].x - wrist.x, landmarks[f.mcp].y - wrist.y);
+                if (tipDist > mcpDist * 1.15) count++;
+            }
+            return count;
+        }
+
+        // 计算凸包 (Andrew's monotone chain)
+        function convexHull(points) {
+            if (points.length < 3) return points;
+            points.sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
+            const n = points.length;
+            const hull = [];
+            
+            for (let i = 0; i < n; i++) {
+                while (hull.length >= 2 && cross(hull[hull.length - 2], hull[hull.length - 1], points[i]) <= 0) {
+                    hull.pop();
+                }
+                hull.push(points[i]);
+            }
+            
+            const t = hull.length + 1;
+            for (let i = n - 2; i >= 0; i--) {
+                while (hull.length >= t && cross(hull[hull.length - 2], hull[hull.length - 1], points[i]) <= 0) {
+                    hull.pop();
+                }
+                hull.push(points[i]);
+            }
+            hull.pop();
+            return hull;
+        }
+
+        function cross(O, A, B) {
+            return (A.x - O.x) * (B.y - O.y) - (A.y - O.y) * (B.x - O.x);
+        }
+
+        function drawMagicZone(ctx, allFingerTips) {
+            if (allFingerTips.length < 3) return;
+
+            const hull = convexHull([...allFingerTips]);
+            if (hull.length < 3) return;
+
+            let cx = 0, cy = 0;
+            for (const p of hull) { cx += p.x; cy += p.y; }
+            cx /= hull.length; cy /= hull.length;
+
+            let maxR = 0;
+            for (const p of hull) {
+                const d = Math.hypot(p.x - cx, p.y - cy);
+                if (d > maxR) maxR = d;
+            }
+            if (maxR < 20) return;
+
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+
+            ctx.beginPath();
+            ctx.moveTo(hull[0].x, hull[0].y);
+            for (let i = 1; i < hull.length; i++) {
+                ctx.lineTo(hull[i].x, hull[i].y);
+            }
+            ctx.closePath();
+
+            switch(currentMode) {
+                case 'shield': drawShield(ctx, hull, cx, cy, maxR, allFingerTips); break;
+                case 'lightning': drawLightning(ctx, hull, cx, cy, maxR, allFingerTips); break;
+                case 'plasma': drawPlasma(ctx, hull, cx, cy, maxR); break;
+                case 'rainbow': drawRainbow(ctx, hull, cx, cy, maxR); break;
+                case 'fire': drawFire(ctx, hull, cx, cy, maxR); break;
+                case 'aurora': drawAurora(ctx, hull, cx, cy, maxR); break;
+            }
+
+            // 网状连线
+            ctx.strokeStyle = getColor(config.intensity * 0.2);
+            ctx.lineWidth = 1;
+            for (let i = 0; i < allFingerTips.length; i++) {
+                for (let j = i + 1; j < allFingerTips.length; j++) {
+                    ctx.beginPath();
+                    ctx.moveTo(allFingerTips[i].x, allFingerTips[i].y);
+                    ctx.lineTo(allFingerTips[j].x, allFingerTips[j].y);
+                    ctx.stroke();
+                }
+            }
+
+            ctx.restore();
+        }
+
+        function drawShield(ctx, hull, cx, cy, maxR, allFingerTips) {
+            const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxR);
+            grad.addColorStop(0, getColor(config.intensity * 0.6));
+            grad.addColorStop(0.8, getSecondaryColor(config.intensity * 0.2));
+            grad.addColorStop(1, getColor(0));
+            ctx.fillStyle = grad; ctx.fill();
+            ctx.strokeStyle = getColor(config.intensity); ctx.lineWidth = 3; ctx.stroke();
+        }
+
+        function drawLightning(ctx, hull, cx, cy, maxR, allFingerTips) {
+            ctx.strokeStyle = getColor(config.intensity); ctx.lineWidth = 2;
+            for (const p of allFingerTips) {
+                ctx.beginPath(); ctx.moveTo(cx, cy);
+                const segs = 5;
+                for (let i = 1; i <= segs; i++) {
+                    const t = i / segs;
+                    const lx = cx + (p.x - cx) * t + (Math.random() - 0.5) * 20;
+                    const ly = cy + (p.y - cy) * t + (Math.random() - 0.5) * 20;
+                    ctx.lineTo(lx, ly);
+                }
+                ctx.stroke();
+            }
+            const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, 30);
+            grad.addColorStop(0, getColor(config.intensity)); grad.addColorStop(1, getColor(0));
+            ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(cx, cy, 30, 0, Math.PI * 2); ctx.fill();
+        }
+
+        function drawFire(ctx, hull, cx, cy, maxR) {
+            const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxR);
+            grad.addColorStop(0, `rgba(255, 255, 200, ${config.intensity * 0.8})`);
+            grad.addColorStop(0.3, `rgba(255, 150, 0, ${config.intensity * 0.6})`);
+            grad.addColorStop(0.7, `rgba(255, 50, 0, ${config.intensity * 0.3})`);
+            grad.addColorStop(1, `rgba(100, 0, 0, 0)`);
+            ctx.fillStyle = grad; ctx.fill();
+        }
+
+        function drawPlasma(ctx, hull, cx, cy, maxR) {
+            const t = performance.now() * 0.003;
+            const grad = ctx.createRadialGradient(cx + Math.sin(t)*15, cy + Math.cos(t)*15, 0, cx, cy, maxR);
+            grad.addColorStop(0, `rgba(255, 255, 255, ${config.intensity})`);
+            grad.addColorStop(0.4, getColor(config.intensity * 0.6));
+            grad.addColorStop(1, getColor(0));
+            ctx.fillStyle = grad; ctx.fill();
+        }
+
+        function drawAurora(ctx, hull, cx, cy, maxR) {
+            ctx.save(); ctx.clip();
+            const grad1 = ctx.createLinearGradient(cx - maxR, cy - maxR, cx + maxR, cy + maxR);
+            grad1.addColorStop(0, getColor(0)); grad1.addColorStop(0.5, getColor(config.intensity * 0.7)); grad1.addColorStop(1, getColor(0));
+            ctx.fillStyle = grad1; ctx.fillRect(cx - maxR, cy - maxR, maxR * 2, maxR * 2);
+            const grad2 = ctx.createLinearGradient(cx + maxR, cy - maxR, cx - maxR, cy + maxR);
+            grad2.addColorStop(0, getSecondaryColor(0)); grad2.addColorStop(0.5, getSecondaryColor(config.intensity * 0.7)); grad2.addColorStop(1, getSecondaryColor(0));
+            ctx.fillStyle = grad2; ctx.fillRect(cx - maxR, cy - maxR, maxR * 2, maxR * 2);
+            ctx.restore();
+            ctx.strokeStyle = getColor(config.intensity * 0.5); ctx.lineWidth = 2; ctx.stroke();
+        }
+
+        function drawRainbow(ctx, hull, cx, cy, maxR) {
+            const hue = (performance.now() / 10) % 360;
+            const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxR);
+            grad.addColorStop(0, `hsla(${hue}, 100%, 60%, ${config.intensity})`);
+            grad.addColorStop(0.5, `hsla(${(hue+120)%360}, 100%, 60%, ${config.intensity * 0.6})`);
+            grad.addColorStop(1, `hsla(${(hue+240)%360}, 100%, 60%, 0)`);
+            ctx.fillStyle = grad; ctx.fill();
+        }
+
+        function onResults(results) {
+            frameCount++;
+            const now = performance.now();
+            if (now - lastFpsTime >= 1000) {
+                fps = Math.round((frameCount * 1000) / (now - lastFpsTime));
+                fpsValueEl.textContent = fps;
+                frameCount = 0; lastFpsTime = now;
+            }
+
+            ctx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+            if (config.showVideo && videoElement.readyState >= 2) {
+                ctx.save();
+                if (config.mirror) {
+                    ctx.translate(canvasElement.width, 0);
+                    ctx.scale(-1, 1);
+                }
+                const videoRatio = videoElement.videoWidth / videoElement.videoHeight;
+                const canvasRatio = canvasElement.width / canvasElement.height;
+                let dw, dh, ox, oy;
+                if (videoRatio > canvasRatio) {
+                    dh = canvasElement.height; dw = dh * videoRatio; ox = (canvasElement.width - dw) / 2; oy = 0;
+                } else {
+                    dw = canvasElement.width; dh = dw / videoRatio; ox = 0; oy = (canvasElement.height - dh) / 2;
+                }
+                ctx.drawImage(videoElement, ox, oy, dw, dh);
+                ctx.restore();
+            }
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                lastHandTime = now;
+                infoHint.classList.remove('show');
+
+                let allFingerTips = [];
+                let allHandsPoints = [];
+                let totalFingers = 0;
+
+                for (const landmarks of results.multiHandLandmarks) {
+                    const points = landmarks.map(lm => ({ x: lm.x * canvasElement.width, y: lm.y * canvasElement.height }));
+                    if (config.mirror) {
+                        points.forEach(p => { p.x = canvasElement.width - p.x; });
+                    }
+                    allHandsPoints.push(points);
+                    
+                    // 统计伸出手指
+                    totalFingers += countExtendedFingers(landmarks);
+                    
+                    // 只收集伸出的手指指尖
+                    for (let i = 0; i < FINGER_TIPS.length; i++) {
+                        // 简单判断：如果该指尖距离手腕比关节远，则收集
+                        const wrist = landmarks[0];
+                        const tip = landmarks[FINGER_TIPS[i]];
+                        const mcp = landmarks[FINGER_INFO[i].mcp];
+                        const tipDist = Math.hypot(tip.x - wrist.x, tip.y - wrist.y);
+                        const mcpDist = Math.hypot(mcp.x - wrist.x, mcp.y - wrist.y);
+                        if (i === 0) { // 拇指
+                            if (tipDist > Math.hypot(landmarks[3].x - wrist.x, landmarks[3].y - wrist.y) * 1.1) {
+                                allFingerTips.push(points[FINGER_TIPS[i]]);
+                            }
+                        } else {
+                            if (tipDist > mcpDist * 1.15) {
+                                allFingerTips.push(points[FINGER_TIPS[i]]);
+                            }
+                        }
+                    }
+                }
+
+                fingerCountEl.textContent = totalFingers;
+
+                // 智能模式切换
+                if (config.autoMode) {
+                    let newMode = 'shield';
+                    if (totalFingers >= 9) newMode = 'rainbow';
+                    else if (totalFingers >= 7) newMode = 'plasma';
+                    else if (totalFingers >= 5) newMode = 'lightning';
+                    else if (totalFingers >= 3) newMode = 'shield';
+                    else newMode = 'fire'; // 2根或以下手指，变成小火苗
+                    
+                    if (newMode !== currentMode) {
+                        currentMode = newMode;
+                        modeNameEl.textContent = modeNames[currentMode];
+                    }
+                } else {
+                    modeNameEl.textContent = modeNames[currentMode];
+                }
+
+                drawMagicZone(ctx, allFingerTips);
+
+                if (config.showSkeleton) {
+                    for (const points of allHandsPoints) {
+                        drawSkeleton(ctx, points);
+                    }
+                }
+            } else {
+                fingerCountEl.textContent = 0;
+                if (now - lastHandTime > 2000) infoHint.classList.add('show');
+            }
+        }
+
+        function drawSkeleton(ctx, points) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.strokeStyle = getColor(0.8); ctx.lineWidth = 3; ctx.lineCap = 'round';
+            for (const [start, end] of HAND_CONNECTIONS) {
+                ctx.beginPath();
+                ctx.moveTo(points[start].x, points[start].y);
+                ctx.lineTo(points[end].x, points[end].y);
+                ctx.stroke();
+            }
+            for (let i = 0; i < points.length; i++) {
+                ctx.fillStyle = getColor(1);
+                ctx.beginPath();
+                ctx.arc(points[i].x, points[i].y, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        async function initMediaPipe() {
+            hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+            // Lite 模型
+            hands.setOptions({ maxNumHands: 2, modelComplexity: 0, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5 });
+            hands.onResults(onResults);
+            await hands.initialize();
+        }
+
+        async function startCamera(facingMode) {
+            if (currentStream) currentStream.getTracks().forEach(track => track.stop());
+            try {
+                currentStream = await navigator.mediaDevices.getUserMedia({
+                    // 降低请求分辨率以提升推理速度
+                    video: { facingMode: facingMode, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
+                });
+                videoElement.srcObject = currentStream;
+                currentFacingMode = facingMode;
+                await new Promise(resolve => {
+                    if (videoElement.readyState >= 2) return resolve();
+                    videoElement.onloadedmetadata = () => resolve();
+                });
+                await videoElement.play();
+                sendFrames();
+                showToast('摄像头已就绪');
+            } catch (err) {
+                showToast('摄像头访问失败，请检查权限');
+                document.querySelector('.loading-spinner').style.display = 'none';
+                document.querySelector('.loading-text').innerHTML = '摄像头启动失败<br>请确保已授予摄像头权限<br>并使用 HTTPS 或 localhost 访问';
+            }
+        }
+
+        async function sendFrames() {
+            if (videoElement.readyState >= 2 && hands) await hands.send({ image: videoElement });
+            requestAnimationFrame(sendFrames);
+        }
+
+        function bindEvents() {
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    currentMode = btn.dataset.mode;
+                    showToast(`手动切换到: ${btn.textContent}`);
+                });
+            });
+
+            document.querySelectorAll('.color-swatch').forEach(swatch => {
+                swatch.addEventListener('click', () => {
+                    document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+                    swatch.classList.add('active');
+                    currentColor = swatch.dataset.color;
+                });
+            });
+
+            const slider = document.getElementById('intensity');
+            const display = document.getElementById('intensityValue');
+            slider.addEventListener('input', (e) => {
+                const val = parseFloat(e.target.value);
+                config.intensity = val / 100;
+                display.textContent = val;
+            });
+
+            const toggles = [
+                { id: 'skeletonToggle', configKey: 'showSkeleton' },
+                { id: 'mirrorToggle', configKey: 'mirror' },
+                { id: 'videoToggle', configKey: 'showVideo' }
+            ];
+            toggles.forEach(({ id, configKey }) => {
+                document.getElementById(id).addEventListener('click', (e) => {
+                    e.currentTarget.classList.toggle('on');
+                    config[configKey] = e.currentTarget.classList.contains('on');
+                });
+            });
+
+            // 智能模式开关
+            document.getElementById('autoModeToggle').addEventListener('click', (e) => {
+                e.currentTarget.classList.toggle('on');
+                config.autoMode = e.currentTarget.classList.contains('on');
+                document.getElementById('manualModeGroup').style.display = config.autoMode ? 'none' : 'block';
+                showToast(config.autoMode ? '已开启智能手势识别' : '已切换为手动模式');
+            });
+
+            document.getElementById('switchCameraBtn').addEventListener('click', async () => {
+                const newMode = currentFacingMode === 'user' ? 'environment' : 'user';
+                showToast('正在切换摄像头...');
+                await startCamera(newMode);
+            });
+
+            document.getElementById('screenshotBtn').addEventListener('click', () => {
+                const link = document.createElement('a');
+                link.download = `magic_zone_${Date.now()}.png`;
+                link.href = canvasElement.toDataURL('image/png');
+                link.click();
+                showToast('截图已保存!');
+            });
+
+            document.getElementById('clearBtn').addEventListener('click', () => showToast('已清除效果'));
+            document.getElementById('closePanel').addEventListener('click', () => {
+                document.getElementById('controlPanel').classList.add('collapsed');
+                document.getElementById('togglePanel').classList.add('visible');
+            });
+            document.getElementById('togglePanel').addEventListener('click', () => {
+                document.getElementById('controlPanel').classList.remove('collapsed');
+                document.getElementById('togglePanel').classList.remove('visible');
+            });
+            window.addEventListener('resize', resizeCanvas);
+        }
+
+        async function start() {
+            resizeCanvas();
+            bindEvents();
+            try {
+                if (typeof Hands === 'undefined') throw new Error('MediaPipe 加载失败');
+                showToast('正在初始化模型...');
+                await initMediaPipe();
+                await startCamera('user');
+                loadingScreen.classList.add('hidden');
+                setTimeout(() => infoHint.classList.add('show'), 1000);
+            } catch (err) {
+                document.querySelector('.loading-spinner').style.display = 'none';
+                document.querySelector('.loading-text').innerHTML = `初始化失败: ${err.message}<br>请刷新重试`;
+            }
+        }
+
+        start();
+    </script>
+</body>
+</html>
